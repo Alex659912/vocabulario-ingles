@@ -1,0 +1,242 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vocabulario ULTRA FINAL</title>
+
+<!-- ✅ LIBRERÍA BIEN PUESTA -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<style>
+body {
+  font-family: Arial;
+  background:#f4f6f8;
+  text-align:center;
+  padding:15px;
+}
+
+.card {
+  background:white;
+  padding:20px;
+  border-radius:15px;
+  max-width:400px;
+  margin:auto;
+}
+
+button,input {
+  width:90%;
+  padding:12px;
+  margin-top:8px;
+  font-size:16px;
+  border-radius:10px;
+}
+
+button { border:none; }
+.next { background:#2196F3;color:white;}
+.check { background:#4CAF50;color:white;}
+.sound { background:#FF9800;color:white;}
+.voice { background:#9C27B0;color:white;}
+</style>
+</head>
+
+<body>
+
+<div class="card">
+
+<h2 id="word">Carga Excel</h2>
+
+<input type="file" id="fileInput">
+
+<input id="answer" placeholder="Escribe o habla">
+
+<button class="check" onclick="check()">✅ Comprobar</button>
+<button class="voice" onclick="startVoice()">🎤 Hablar</button>
+<button class="next" onclick="nextWord()">➡️ Nueva palabra</button>
+<button class="sound" onclick="speak()">🔊 Escuchar</button>
+
+<p id="result"></p>
+
+<h3>📊 Estadísticas</h3>
+<p>Aciertos: <span id="score">0</span></p>
+<p>Intentos: <span id="attempts">0</span></p>
+<p>Precisión: <span id="accuracy">0%</span></p>
+<p>🔥 Racha: <span id="streak">0</span></p>
+
+</div>
+
+<script>
+
+// =====================
+// VARIABLES
+// =====================
+let words = [];
+let current = null;
+let score = 0;
+let attempts = 0;
+let streak = 0;
+
+// =====================
+// 🎤 VOZ
+// =====================
+let recognition;
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+if (SpeechRecognition) {
+  recognition = new SpeechRecognition();
+  recognition.lang = "en-US";
+
+  recognition.onstart = () => {
+    document.getElementById("result").innerText = "🎤 Escuchando...";
+  };
+
+  recognition.onerror = (e) => {
+    document.getElementById("result").innerText = "❌ Error: " + e.error;
+  };
+
+  recognition.onresult = (event) => {
+    let spoken = event.results[0][0].transcript.toLowerCase();
+    document.getElementById("answer").value = spoken;
+    evaluate(spoken);
+  };
+
+} else {
+  alert("⚠️ Usa Chrome para reconocimiento de voz");
+}
+
+// =====================
+// 📂 CARGAR EXCEL
+// =====================
+document.getElementById("fileInput").addEventListener("change", function(e) {
+
+  const file = e.target.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+
+  reader.onload = function(e) {
+    try {
+      const data = new Uint8Array(e.target.result);
+      const workbook = XLSX.read(data, {type:"array"});
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      const json = XLSX.utils.sheet_to_json(sheet);
+
+      words = json.map(r => ({
+        es: r["Español"],
+        en: r["Inglés"]
+      })).filter(w => w.es && w.en);
+
+      alert("✅ Excel cargado: " + words.length + " palabras");
+
+    } catch (error) {
+      alert("❌ Error leyendo el Excel");
+      console.error(error);
+    }
+  };
+
+  reader.readAsArrayBuffer(file);
+});
+
+// =====================
+// NUEVA PALABRA
+// =====================
+function nextWord() {
+  if (words.length === 0) return alert("Carga Excel");
+
+  current = words[Math.floor(Math.random()*words.length)];
+
+  document.getElementById("word").innerText = current.es;
+  document.getElementById("answer").value = "";
+  document.getElementById("result").innerText = "";
+}
+
+// =====================
+// TEXTO
+// =====================
+function check() {
+  if (!current) return;
+  let user = document.getElementById("answer").value.toLowerCase().trim();
+  evaluate(user);
+}
+
+// =====================
+// 🎤 VOZ BOTÓN
+// =====================
+function startVoice() {
+  if (!current) return alert("Primero genera palabra");
+  recognition.start();
+}
+
+// =====================
+// SIMILITUD
+// =====================
+function similarity(a, b) {
+  let longer = a.length > b.length ? a : b;
+  let shorter = a.length > b.length ? b : a;
+  return (longer.length - editDistance(longer, shorter)) / longer.length;
+}
+
+function editDistance(a, b) {
+  let matrix = [];
+  for (let i=0;i<=b.length;i++) matrix[i]=[i];
+  for (let j=0;j<=a.length;j++) matrix[0][j]=j;
+
+  for (let i=1;i<=b.length;i++){
+    for (let j=1;j<=a.length;j++){
+      matrix[i][j] = b[i-1]==a[j-1] 
+        ? matrix[i-1][j-1]
+        : Math.min(matrix[i-1][j-1]+1,matrix[i][j-1]+1,matrix[i-1][j]+1);
+    }
+  }
+  return matrix[b.length][a.length];
+}
+
+// =====================
+// EVALUAR
+// =====================
+function evaluate(user) {
+  attempts++;
+
+  let correct = current.en.toLowerCase();
+  let percent = Math.round(similarity(user, correct)*100);
+
+  if (user === correct) {
+    score++; streak++;
+    document.getElementById("result").innerText = "✅ Perfecto (" + percent + "%)";
+  } else {
+    streak = 0;
+    document.getElementById("result").innerText =
+      "❌ (" + percent + "%) Correcto: " + correct;
+  }
+
+  updateStats();
+}
+
+// =====================
+// 🔊 AUDIO
+// =====================
+function speak() {
+  if (!current) return;
+  let u = new SpeechSynthesisUtterance(current.en);
+  u.lang = "en-US";
+  speechSynthesis.speak(u);
+}
+
+// =====================
+// 📊 STATS
+// =====================
+function updateStats() {
+  document.getElementById("score").innerText = score;
+  document.getElementById("attempts").innerText = attempts;
+
+  let acc = attempts ? Math.round(score/attempts*100) : 0;
+  document.getElementById("accuracy").innerText = acc + "%";
+
+  document.getElementById("streak").innerText = streak;
+}
+
+</script>
+
+</body>
+</html>
